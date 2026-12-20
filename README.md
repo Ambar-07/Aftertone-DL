@@ -73,6 +73,15 @@ Optional CLI flags:
 - **Library**: Switch to **Library** in the top bar to browse your saved playlists, albums, songs, and music videos. Click any card to pick specific tracks or use the card's download button to queue the whole collection.
 - **Settings**: Click the gear icon in the top-right corner to choose your download folder, audio quality, speed preset (`Normal 2x8`, `Fast 4x12`, `Turbo 6x16`), lyrics format (`lrc`, `enhanced-lrc`, `srt`, `ttml`, `enhanced-ttml`, `text`), lyrics-only mode, cover art, and overwrite behavior.
 
+### Folder Organization
+
+Downloads are automatically organized by category inside your configured Music Folder:
+
+- `Playlists/<Playlist Name>/01 <Track Title>.m4a` -- Whole playlists and individual songs picked from inside a playlist.
+- `Albums/<Album Artist>/<Album>/01 <Track Title>.m4a` -- Albums and individual tracks picked from inside an album.
+- `Songs/<Artist>/<Track Title>.m4a` -- Standalone songs downloaded from Search, Library Songs, or direct song links.
+- `Videos/<Artist>/<Video Title>.m4v` -- Music videos and uploaded videos.
+
 ## Privacy and Local Files
 
 Aftertone-DL runs strictly on `127.0.0.1` (loopback only) and never sends your credentials anywhere other than Apple's official authentication endpoints via gamdl.

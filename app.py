@@ -38,8 +38,8 @@ from gamdl.download import (
     Downloader,
     DownloadFinalizationError,
     FileStatus,
-    MediaDatabase,
     PathFormatter,
+    PlaylistTags,
     TagResolver,
 )
 from gamdl.download.events import DownloadEvent, DownloadStage, EventState
@@ -97,6 +97,54 @@ def is_port_in_use(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.25)
         return sock.connect_ex((host, port)) == 0
+
+
+class CategoryPathFormatter(PathFormatter):
+    """Organize downloads into Playlists/<Name>/, Albums/<Artist>/<Album>/, Songs/<Artist>/, Videos/<Artist>/."""
+
+    def get_media_path(
+        self,
+        media: Media,
+        tags,
+        *,
+        extension: str,
+        playlist: PlaylistTags | None = None,
+    ) -> Path:
+        fields = self._fields(tags, playlist)
+        if playlist is not None and playlist.title:
+            file_tpl = "{playlist_track:02d} {title}" if playlist.track else "{title}"
+            return self._path("Playlists/{playlist_title}", file_tpl, fields, extension)
+        if isinstance(media, (MusicVideo, UploadedVideo)):
+            return self._path("Videos/{artist}", "{title}", fields, extension)
+        is_album = getattr(media, "_download_category", None) == "albums" or (
+            getattr(media, "source", None) is not None
+            and getattr(media.source, "kind", None) == "album_tracks"
+        )
+        if is_album:
+            if tags.album:
+                folder = (
+                    "Albums/Compilations/{album}"
+                    if tags.compilation
+                    else "Albums/{album_artist}/{album}"
+                )
+            else:
+                folder = "Albums/{artist}/Unknown Album"
+            file_tpl = (
+                self.multi_disc_file_template
+                if tags.disc_total is not None and tags.disc_total > 1
+                else self.single_disc_file_template
+            )
+            return self._path(folder, file_tpl, fields, extension)
+        return self._path("Songs/{artist}", "{title}", fields, extension)
+
+    def get_playlist_path(self, playlist: PlaylistTags) -> Path:
+        fields = {
+            "playlist_artist": (playlist.artist, "Unknown Playlist Artist"),
+            "playlist_id": (playlist.playlist_id, "Unknown Playlist ID"),
+            "playlist_title": (playlist.title, "Unknown Playlist Title"),
+            "playlist_track": (playlist.track, ""),
+        }
+        return self._path("Playlists/{playlist_title}", "{playlist_title}", fields, ".m3u8")
 
 STAGE_LABELS = {
     DownloadStage.FETCHING_TAGS: "Fetching info",
@@ -191,6 +239,7 @@ class TrackJob:
     task: asyncio.Task | None = field(default=None, repr=False)
     media: Media | None = field(default=None, repr=False)
     lyrics_only: bool = field(default=False, repr=False)
+    playlist_tags: PlaylistTags | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -404,7 +453,7 @@ class GamdlService:
         out_dir = default_output_dir(cfg)
         out_dir.mkdir(parents=True, exist_ok=True)
         o = cfg.output
-        formatter = PathFormatter(
+        formatter = CategoryPathFormatter(
             out_dir,
             album_folder_template=o.album_folder_template,
             compilation_folder_template=o.compilation_folder_template,
@@ -426,15 +475,8 @@ class GamdlService:
             if cfg.download.use_album_date
             else None
         )
-        db = (
-            MediaDatabase(
-                Path(cfg.database.path).expanduser(),
-                root=formatter.output_dir,
-                save_metadata=cfg.database.save_metadata,
-            )
-            if not cfg.database.disabled and cfg.database.path
-            else None
-        )
+        # Keep database=None so each category folder checks its own target path via
+        # destination.exists() instead of skipping playlist tracks already in Songs/ or Albums/.
         downloader = Downloader(
             drm=drm,
             itunes_api=album_itunes,
@@ -443,7 +485,7 @@ class GamdlService:
             else None,
             temp_path=o.temp_path,
             path_formatter=formatter,
-            database=db,
+            database=None,
             concurrency=cfg.download.segment_concurrency,
         )
         self._stack = stack
@@ -882,12 +924,25 @@ class GamdlService:
         fallback_title = str(item.get("name") or item_id or "Track")
         fallback_artist = str(item.get("artist") or "")
         fallback_art = item.get("artwork")
+        col = item.get("collection") if isinstance(item.get("collection"), dict) else None
+        col_type = str(col.get("type") or "") if col else ""
+        col_playlist_tags: PlaylistTags | None = None
+        if col and col_type in {"playlists", "user-playlists"} and col.get("name"):
+            raw_pt = item.get("playlist_track")
+            pt = int(raw_pt) if isinstance(raw_pt, int) and raw_pt >= 1 else None
+            col_playlist_tags = PlaylistTags(
+                title=str(col["name"]),
+                artist=str(col.get("artist") or "") or None,
+                playlist_id=str(col.get("id") or "") or None,
+                track=pt,
+            )
         try:
             if item_type == "albums":
                 async with aclosing(
                     resolver.from_album(item_id, is_library=is_library)
                 ) as source:
                     async for media in source:
+                        media._download_category = "albums"
                         await self._queue_media(
                             media, fallback_art=fallback_art, lyrics_only=lyrics_only
                         )
@@ -895,9 +950,20 @@ class GamdlService:
                 async with aclosing(
                     resolver.from_playlist(item_id, is_library=is_library)
                 ) as source:
+                    idx = 0
                     async for media in source:
+                        idx += 1
+                        pl_tags = PlaylistTags(
+                            title=fallback_title,
+                            artist=fallback_artist or None,
+                            playlist_id=item_id or None,
+                            track=idx,
+                        )
                         await self._queue_media(
-                            media, fallback_art=fallback_art, lyrics_only=lyrics_only
+                            media,
+                            fallback_art=fallback_art,
+                            lyrics_only=lyrics_only,
+                            playlist_tags=pl_tags,
                         )
             elif item_type == "music-videos":
                 async with aclosing(
@@ -910,18 +976,22 @@ class GamdlService:
                             fallback_artist=fallback_artist,
                             fallback_art=fallback_art,
                             lyrics_only=lyrics_only,
+                            playlist_tags=col_playlist_tags,
                         )
             else:
                 async with aclosing(
                     resolver.from_song(item_id, is_library=is_library)
                 ) as source:
                     async for media in source:
+                        if col and col_type == "albums":
+                            media._download_category = "albums"
                         await self._queue_media(
                             media,
                             fallback_title=fallback_title,
                             fallback_artist=fallback_artist,
                             fallback_art=fallback_art,
                             lyrics_only=lyrics_only,
+                            playlist_tags=col_playlist_tags,
                         )
         except Exception as exc:
             self._record_failed_source(fallback_title, friendly_error(exc))
@@ -944,6 +1014,7 @@ class GamdlService:
         fallback_artist: str = "",
         fallback_art: str | None = None,
         lyrics_only: bool = False,
+        playlist_tags: PlaylistTags | None = None,
     ) -> None:
         title = fallback_title or media.id
         artist = fallback_artist
@@ -977,6 +1048,7 @@ class GamdlService:
             media_type=kind,
             media=media,
             lyrics_only=lyrics_only,
+            playlist_tags=playlist_tags,
         )
         self._register_job(job)
         job.task = self._spawn(self._run_download(job, media, lyrics_only=lyrics_only))
@@ -1006,6 +1078,17 @@ class GamdlService:
                     last_emit = now
                     self._broadcast("job", job.to_dict())
 
+                playlist_tags = job.playlist_tags
+                if media.source is not None and media.source.playlist is not None:
+                    with suppress(GamdlError):
+                        pl_meta = await media.source.playlist.get_metadata()
+                        playlist_tags = PlaylistTags(
+                            title=pl_meta.title or (playlist_tags.title if playlist_tags else None),
+                            artist=pl_meta.artist or (playlist_tags.artist if playlist_tags else None),
+                            playlist_id=pl_meta.id or (playlist_tags.playlist_id if playlist_tags else None),
+                            track=media.source.index + 1,
+                        )
+
                 if lyrics_only:
                     if not isinstance(media, Song):
                         job.status = "skipped"
@@ -1017,6 +1100,7 @@ class GamdlService:
                         media,
                         overwrite=cfg.download.overwrite,
                         lyrics_file_format=cfg.output.lyrics_file_format,
+                        playlist_tags=playlist_tags,
                         event_callback=on_event,
                     )
                     job.path = str(lyrics.path) if lyrics.path else None
@@ -1056,10 +1140,10 @@ class GamdlService:
                     "lyrics_file_format": cfg.output.lyrics_file_format,
                     "embedded_lyrics_format": cfg.output.embedded_lyrics_format,
                     "date_tag_template": cfg.output.date_tag_template,
+                    "playlist_tags": playlist_tags,
                     "save_playlist": (
                         cfg.output.save_playlist
-                        and media.source is not None
-                        and media.source.playlist is not None
+                        and playlist_tags is not None
                     ),
                     "event_callback": on_event,
                 }

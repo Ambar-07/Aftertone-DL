@@ -12,11 +12,13 @@ from unittest.mock import patch
 from aiohttp.test_utils import TestClient, TestServer
 
 from gamdl.api import GamdlApiError
+from gamdl.download import PlaylistTags, Tags
 from gamdl.download.enums import MediaStatus
 from gamdl.download.models import DownloadResult
-from gamdl.media import Song, SongCodec
+from gamdl.media import MusicVideo, Song, SongCodec
 
 from app import (
+    CategoryPathFormatter,
     GamdlService,
     TrackJob,
     create_app,
@@ -185,6 +187,45 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(is_safe_open_target(self.music_dir, self.music_dir))
         self.assertTrue(is_safe_open_target(inside, self.music_dir))
         self.assertFalse(is_safe_open_target(outside, self.music_dir))
+
+    def test_category_path_formatter(self) -> None:
+        fmt = CategoryPathFormatter(self.music_dir)
+        api = _FakeApi()
+        tags = Tags(
+            title="Get Lucky",
+            artist="Daft Punk",
+            album_artist="Daft Punk",
+            album="Random Access Memories",
+            track_number=8,
+        )
+
+        # Playlist track -> Playlists/<Playlist Name>/<02 Title>.m4a
+        song = Song.from_id("1", api=api)
+        pl_path = fmt.get_media_path(
+            song,
+            tags,
+            extension=".m4a",
+            playlist=PlaylistTags(title="Road Trip", artist="Me", playlist_id="p.1", track=2),
+        )
+        self.assertEqual(pl_path, self.music_dir / "Playlists" / "Road Trip" / "02 Get Lucky.m4a")
+
+        # Album track -> Albums/<Album Artist>/<Album>/<08 Title>.m4a
+        album_song = Song.from_id("2", api=api)
+        album_song._download_category = "albums"
+        alb_path = fmt.get_media_path(album_song, tags, extension=".m4a")
+        self.assertEqual(
+            alb_path,
+            self.music_dir / "Albums" / "Daft Punk" / "Random Access Memories" / "08 Get Lucky.m4a",
+        )
+
+        # Standalone single song -> Songs/<Artist>/<Title>.m4a
+        single_path = fmt.get_media_path(song, tags, extension=".m4a")
+        self.assertEqual(single_path, self.music_dir / "Songs" / "Daft Punk" / "Get Lucky.m4a")
+
+        # Music video -> Videos/<Artist>/<Title>.m4v
+        video = MusicVideo.from_id("3", api=api)
+        vid_path = fmt.get_media_path(video, tags, extension=".m4v")
+        self.assertEqual(vid_path, self.music_dir / "Videos" / "Daft Punk" / "Get Lucky.m4v")
 
     async def test_index_and_config_defaults_and_updates(self) -> None:
         res = await self.client.get("/")
