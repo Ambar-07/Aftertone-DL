@@ -1,0 +1,23 @@
+# Local runtime state, credentials, and media database (NEVER commit)
+data/
+apple-auth.json
+apple-auth.json.lock
+cookies.txt
+config.yml
+config.yml.bak
+*.sqlite3
+*.sqlite3-*
+
+# Python virtual environment and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Environment files, logs, and OS metadata
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
