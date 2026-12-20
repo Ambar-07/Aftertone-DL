@@ -114,8 +114,8 @@ jobs:
         run: |
           set -o pipefail
           LOG="/tmp/gradle-apk.log"
-          if ! gradle assembleUniversalRelease assembleArm64Release assembleArmv7Release assembleX86_64Release --stacktrace 2>&1 | tee "$LOG"; then
-            TAIL=$(tail -n 40 "$LOG")
+          if ! gradle assembleUniversalRelease assembleArm64Release assembleArmv7Release assembleX86_64Release --console=plain 2>&1 | tee "$LOG"; then
+            TAIL=$(tail -n 60 "$LOG")
             TAIL="${TAIL//'%'/'%25'}"
             TAIL="${TAIL//$'\r'/'%0D'}"
             TAIL="${TAIL//$'\n'/'%0A'}"
