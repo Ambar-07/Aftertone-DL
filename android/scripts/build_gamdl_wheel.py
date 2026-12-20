@@ -60,6 +60,7 @@ def patch_build_rs(repo: Path) -> None:
         '        }\n'
         '        config.define("ANDROID_PLATFORM", "android-24");\n'
         '        config.define("ANDROID_STL", "c++_static");\n'
+        '        config.define("ANDROID_ARM_NEON", "TRUE");\n'
         '        config.define("CMAKE_BUILD_TYPE", "Release");\n'
         '    }'
     )
@@ -71,6 +72,8 @@ def patch_build_rs(repo: Path) -> None:
         '            if target.contains("android") {\n'
         '                println!("cargo:rustc-link-lib=c++_static");\n'
         '                println!("cargo:rustc-link-lib=c++abi");\n'
+        '                println!("cargo:rustc-link-lib=unwind");\n'
+        '                println!("cargo:rustc-link-lib=dl");\n'
         '            } else {\n'
         '                println!("cargo:rustc-link-lib=stdc++");\n'
         '            }'
@@ -180,9 +183,12 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env["PYO3_CROSS_PYTHON_VERSION"] = "3.11"
         rustflags = [
             f"-Lnative={pylib_dir}",
-            f"-C", f"link-arg=-L{pylib_dir}",
-            "-C", "link-arg=-Wl,-z,max-page-size=16384",
+            "-C", f"link-arg=-L{pylib_dir}",
         ]
+        if abi in {"arm64-v8a", "x86_64"}:
+            rustflags += ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+        elif abi == "armeabi-v7a":
+            rustflags += ["-C", "link-arg=-Wl,--exclude-libs,libunwind.a"]
         env["RUSTFLAGS"] = " ".join(rustflags)
 
         subprocess.run(

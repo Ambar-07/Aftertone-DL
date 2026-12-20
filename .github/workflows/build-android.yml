@@ -95,16 +95,16 @@ jobs:
       - name: List bundled wheels
         run: ls -la android/app/wheels
 
-      - name: Build release APKs (universal + all 4 ABIs)
+      - name: Build release APKs (universal + arm64 + armv7 + x86_64)
         working-directory: android
         env:
           CHAQUOPY_BUILD_PYTHON: ${{ steps.setup-py.outputs.python-path }}
-        run: gradle assembleRelease --stacktrace
+        run: gradle assembleUniversalRelease assembleArm64Release assembleArmv7Release assembleX86_64Release --stacktrace
 
       - name: Collect APKs with clean names
         run: |
           mkdir -p dist-apks
-          for apk in android/app/build/outputs/apk/release/*.apk; do
+          for apk in android/app/build/outputs/apk/*/release/*.apk; do
             base=$(basename "$apk")
             clean=$(echo "$base" | sed -E 's/^app-/Aftertone-DL-/; s/-release(-unsigned)?\.apk$/.apk/')
             cp "$apk" "dist-apks/$clean"
