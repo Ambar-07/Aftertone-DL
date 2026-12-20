@@ -103,6 +103,11 @@ jobs:
           path: android/app/wheels
           merge-multiple: true
 
+      - name: Build pure-Python construct==2.8.8 wheel for Chaquopy
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip wheel --no-deps --wheel-dir android/app/wheels construct==2.8.8
+
       - name: List bundled wheels
         run: ls -la android/app/wheels
 
