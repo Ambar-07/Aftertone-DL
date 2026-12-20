@@ -27,10 +27,6 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-        }
     }
 
     splits {
@@ -94,13 +90,9 @@ chaquopy {
             install("cryptography==42.0.8")
             install("pyyaml==6.0.3")
             install("pycryptodome==3.21.0")
-            install("protobuf==6.33.6")
-            install("pymp4==1.4.0")
-            install("Unidecode==1.4.0")
-            install("requests==2.34.2")
-            install("construct==2.8.8")
+            install("protobuf==4.25.6")
+            install("pywidevine==1.8.0")
             install("gamdl==5.0")
-            install("--no-deps", "pywidevine==1.9.0")
         }
     }
 }

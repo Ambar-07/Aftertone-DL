@@ -66,10 +66,7 @@ def patch_build_rs(repo: Path) -> None:
 
     stdcpp_anchor = '            println!("cargo:rustc-link-lib=stdc++");'
     stdcpp_patch = (
-        '            if target.contains("android") {\n'
-        '                println!("cargo:rustc-link-lib=c++_static");\n'
-        '                println!("cargo:rustc-link-lib=c++abi");\n'
-        '            } else {\n'
+        '            if !target.contains("android") {\n'
         '                println!("cargo:rustc-link-lib=stdc++");\n'
         '            }'
     )
@@ -146,7 +143,9 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env = os.environ.copy()
         triple_upper = rust_target.upper().replace("-", "_")
         triple_lower = rust_target.replace("-", "_")
-        env[f"CARGO_TARGET_{triple_upper}_LINKER"] = cc
+        # Use clang++ as the Cargo linker with -static-libstdc++ so NDK links
+        # libc++_static, libc++abi, and libunwind in the exact order each ABI needs.
+        env[f"CARGO_TARGET_{triple_upper}_LINKER"] = cxx
         env[f"CC_{triple_lower}"] = cc
         env[f"CXX_{triple_lower}"] = cxx
         env[f"AR_{triple_lower}"] = ar
@@ -154,12 +153,10 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env["ANDROID_CMAKE_TOOLCHAIN"] = str(toolchain_cmake)
         env["PYO3_CROSS_PYTHON_VERSION"] = "3.11"
         rustflags = [
-            "-C", "link-arg=-Wl,--allow-shlib-undefined",
+            "-C", "link-arg=-static-libstdc++",
+            "-C", "link-arg=-Wl,--unresolved-symbols=ignore-all",
             "-C", "link-arg=-Wl,-z,max-page-size=16384",
         ]
-        if abi == "armeabi-v7a":
-            # Ensure libgcc/unwind compatibility on 32-bit ARM Android.
-            rustflags += ["-C", "link-arg=-Wl,--exclude-libs,ALL"]
         env["RUSTFLAGS"] = " ".join(rustflags)
 
         subprocess.run(
