@@ -205,6 +205,7 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env[f"CXX_{triple_lower}"] = cxx
         env[f"AR_{triple_lower}"] = ar
         env["ANDROID_ABI"] = abi
+        env["ANDROID_API_LEVEL"] = str(API_LEVEL)
         env["ANDROID_CMAKE_TOOLCHAIN"] = str(toolchain_cmake)
         env["PYO3_CROSS_PYTHON_VERSION"] = "3.11"
         rustflags = [
