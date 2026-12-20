@@ -105,6 +105,7 @@ def fetch_chaquopy_python_libs(abi: str, dest_dir: Path) -> Path:
                 if fname.startswith("libpython"):
                     (lib_dir / fname).write_bytes(zin.read(name))
     assert (lib_dir / "libpython3.so").is_file(), f"Missing libpython3.so in {url}"
+    assert (lib_dir / "libpython3.11.so").is_file(), f"Missing libpython3.11.so in {url}"
     return lib_dir
 
 
@@ -160,8 +161,11 @@ def verify_wheel_needed(wheel_path: Path, readelf: Path, work_dir: Path) -> None
             assert "libc++_shared.so" not in needed, (
                 f"{member} unexpectedly depends on libc++_shared.so: {needed}"
             )
-            assert "libpython3.so" in needed, (
-                f"{member} missing libpython3.so dependency: {needed}"
+            assert "libpython3.11.so" in needed, (
+                f"{member} missing libpython3.11.so dependency: {needed}"
+            )
+            assert all("/" not in lib for lib in needed), (
+                f"{member} contains absolute/relative path in DT_NEEDED: {needed}"
             )
 
 
@@ -211,6 +215,9 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         rustflags = [
             f"-Lnative={pylib_dir}",
             "-C", f"link-arg=-L{pylib_dir}",
+            "-C", "link-arg=-Wl,--no-as-needed",
+            "-C", "link-arg=-lpython3.11",
+            "-C", "link-arg=-Wl,--as-needed",
         ]
         if abi in {"arm64-v8a", "x86_64"}:
             rustflags += ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
