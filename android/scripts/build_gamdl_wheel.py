@@ -178,9 +178,9 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env["ANDROID_ABI"] = abi
         env["ANDROID_CMAKE_TOOLCHAIN"] = str(toolchain_cmake)
         env["PYO3_CROSS_PYTHON_VERSION"] = "3.11"
-        env["PYO3_CROSS_LIB_DIR"] = str(pylib_dir)
         rustflags = [
             f"-Lnative={pylib_dir}",
+            f"-C", f"link-arg=-L{pylib_dir}",
             "-C", "link-arg=-Wl,-z,max-page-size=16384",
         ]
         env["RUSTFLAGS"] = " ".join(rustflags)
