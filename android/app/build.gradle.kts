@@ -105,7 +105,11 @@ chaquopy {
         pip {
             val wheelDir = file("wheels").absolutePath
             options("--find-links", wheelDir)
-            install("aiohttp==3.10.10")
+            install("aiohttp==3.9.1")
+            install("yarl==1.9.3")
+            install("multidict==5.1.0")
+            install("frozenlist==1.4.0")
+            install("cffi==1.17.1")
             install("cryptography==42.0.8")
             install("pyyaml==6.0.3")
             install("pycryptodome==3.21.0")

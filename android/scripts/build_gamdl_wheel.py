@@ -72,6 +72,10 @@ def patch_build_rs(repo: Path) -> None:
         '            if target.contains("android") {\n'
         '                println!("cargo:rustc-link-lib=c++_static");\n'
         '                println!("cargo:rustc-link-lib=c++abi");\n'
+        '                println!("cargo:rustc-link-lib=m");\n'
+        '                if target.starts_with("armv7") {\n'
+        '                    println!("cargo:rustc-link-lib=atomic");\n'
+        '                }\n'
         '                println!("cargo:rustc-link-lib=unwind");\n'
         '                println!("cargo:rustc-link-lib=dl");\n'
         '            } else {\n'
@@ -139,6 +143,28 @@ def retag_wheel(wheel_path: Path, platform_tag: str, out_dir: Path) -> Path:
     return dest
 
 
+def verify_wheel_needed(wheel_path: Path, readelf: Path, work_dir: Path) -> None:
+    """Print DT_NEEDED entries for bundled .so files and guard against libc++_shared.so."""
+    if not readelf.is_file():
+        print(f"Skipping DT_NEEDED check (readelf not found: {readelf})")
+        return
+    with zipfile.ZipFile(wheel_path, "r") as zin:
+        so_members = [n for n in zin.namelist() if n.endswith(".so")]
+        assert so_members, f"No .so files found in {wheel_path}"
+        for member in so_members:
+            so_path = work_dir / Path(member).name
+            so_path.write_bytes(zin.read(member))
+            out = subprocess.check_output([str(readelf), "-d", str(so_path)], text=True)
+            needed = re.findall(r"Shared library:\s+\[([^\]]+)\]", out)
+            print(f"DT_NEEDED for {member}: {needed}")
+            assert "libc++_shared.so" not in needed, (
+                f"{member} unexpectedly depends on libc++_shared.so: {needed}"
+            )
+            assert "libpython3.so" in needed, (
+                f"{member} missing libpython3.so dependency: {needed}"
+            )
+
+
 def build_wheel(abi: str, out_dir: Path) -> Path:
     if abi not in TARGETS:
         raise ValueError(f"Unsupported ABI {abi!r}; choose from {', '.join(TARGETS)}")
@@ -174,7 +200,7 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env = os.environ.copy()
         triple_upper = rust_target.upper().replace("-", "_")
         triple_lower = rust_target.replace("-", "_")
-        env[f"CARGO_TARGET_{triple_upper}_LINKER"] = cxx
+        env[f"CARGO_TARGET_{triple_upper}_LINKER"] = cc
         env[f"CC_{triple_lower}"] = cc
         env[f"CXX_{triple_lower}"] = cxx
         env[f"AR_{triple_lower}"] = ar
@@ -188,7 +214,10 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         if abi in {"arm64-v8a", "x86_64"}:
             rustflags += ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
         elif abi == "armeabi-v7a":
-            rustflags += ["-C", "link-arg=-Wl,--exclude-libs,libunwind.a"]
+            rustflags += [
+                "-C", "link-arg=-latomic",
+                "-C", "link-arg=-Wl,--exclude-libs,libunwind.a",
+            ]
         env["RUSTFLAGS"] = " ".join(rustflags)
 
         subprocess.run(
@@ -213,6 +242,7 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         wheels = list(raw_out.glob("gamdl-*.whl"))
         assert len(wheels) == 1, f"Expected 1 wheel in {raw_out}, found {wheels}"
         final = retag_wheel(wheels[0], f"android_{API_LEVEL}_{wheel_abi}", out_dir)
+        verify_wheel_needed(final, bin_dir / "llvm-readelf", tmp_path)
         print(f"Built Android wheel: {final}")
         return final
 
