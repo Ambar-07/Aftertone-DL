@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Aftertone-DL</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23641625'/%3E%3Cstop offset='0.52' stop-color='%231c1729'/%3E%3Cstop offset='1' stop-color='%233a2368'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath transform='translate(7.4 7.5) scale(0.22)' fill-rule='evenodd' clip-rule='evenodd' fill='%23ccbfff' d='M0 77L26.1834 9.14851C28.2992 3.0495 32.5309 0 38.8784 0C45.2259 0 49.4575 3.0495 51.5734 9.14851L77.7568 77H58.7143L51.5734 56.4158L23.0097 65.5644L19.0425 77H0ZM26.9768 51.0792L49.1931 44.2178L38.8784 19.0594L26.9768 51.0792Z'/%3E%3C/svg%3E" />
 <style>
@@ -2072,15 +2072,28 @@
     }
   }
 
+  .mobile-tab-bar { display: none; }
+
+  @media (pointer: coarse) {
+    .kbd-hint, .col-back-kbd { display: none !important; }
+  }
+
   @media (max-width: 860px) {
     .app-shell {
       height: auto;
       min-height: 100vh;
       overflow: visible;
+      padding: calc(10px + env(safe-area-inset-top)) 12px calc(86px + env(safe-area-inset-bottom));
+      gap: 12px;
     }
+    .topbar {
+      padding: 8px 12px;
+      gap: 8px;
+    }
+    .topbar .nav-pill { display: none; }
     .workspace {
       grid-template-columns: minmax(0, 1fr);
-      gap: 16px;
+      gap: 12px;
       align-items: start;
     }
     .primary-stage {
@@ -2088,15 +2101,80 @@
       max-height: none;
       overflow: visible;
       scrollbar-gutter: auto;
-      padding: 18px 18px 0;
+      padding: 16px 14px 16px;
+      border-radius: 16px;
     }
     .queue-rail {
+      display: none;
       height: auto;
-      max-height: 520px;
+      max-height: none;
+      min-height: 60vh;
+      border-radius: 16px;
     }
+    body.mobile-queue-tab .primary-stage { display: none; }
+    body.mobile-queue-tab .queue-rail { display: flex; }
+    .cover-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .cover-dl { opacity: 1; transform: none; }
     .row-2 { grid-template-columns: 1fr; }
-    .col-hero { flex-direction: column; align-items: flex-start; gap: 14px; }
-    .col-art { width: 104px; height: 104px; }
+    .col-hero { flex-direction: column; align-items: flex-start; gap: 12px; }
+    .col-art { width: 96px; height: 96px; }
+    .mobile-tab-bar {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      z-index: 40;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 5px;
+      border-radius: 16px;
+      background: rgba(18, 15, 27, 0.88);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border: 1px solid rgba(204, 191, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(204, 191, 255, 0.12), 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .mobile-tab {
+      position: relative;
+      height: 46px;
+      border: 0;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 560;
+      cursor: pointer;
+      transition: background 0.16s, color 0.16s;
+    }
+    .mobile-tab.active {
+      background: rgba(204, 191, 255, 0.12);
+      color: var(--text);
+    }
+    .mobile-tab-badge {
+      position: absolute;
+      top: 5px;
+      right: calc(50% - 22px);
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 650;
+      display: grid;
+      place-items: center;
+    }
+    .toast { bottom: calc(74px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -2542,6 +2620,28 @@
   </div>
 </div>
 
+<nav class="mobile-tab-bar" id="mobileNav" aria-label="Mobile navigation">
+  <button class="mobile-tab active" data-mob="home" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+    </svg>
+    <span>Discover</span>
+  </button>
+  <button class="mobile-tab" data-mob="library" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 19.5V5a2 2 0 0 1 2-2h11"/><path d="M8 7h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/>
+    </svg>
+    <span>Library</span>
+  </button>
+  <button class="mobile-tab" data-mob="queue" type="button">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>
+    </svg>
+    <span>Downloads</span>
+    <span id="mobileActiveBadge" class="mobile-tab-badge hidden">0</span>
+  </button>
+</nav>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -2832,6 +2932,9 @@ document.addEventListener("pointerout", (e) => {
    ========================================================================= */
 function renderStatus(st) {
   state.status = st || {};
+  if (st.platform === "android") {
+    $("browseFolderBtn")?.classList.add("hidden");
+  }
   const dot = $("statusDot");
   const text = $("statusText");
 
@@ -2998,6 +3101,7 @@ function renderJobs() {
     $("cancelAllBtn").classList.add("hidden");
     $("clearJobsBtn").classList.add("hidden");
     $("activeBadge").classList.add("hidden");
+    $("mobileActiveBadge")?.classList.add("hidden");
     $("livePulse").classList.add("hidden");
 
     const dir = state.status.output_dir || "";
@@ -3039,6 +3143,11 @@ function renderJobs() {
   const badge = $("activeBadge");
   badge.textContent = String(active);
   badge.classList.toggle("hidden", active === 0);
+  const mobBadge = $("mobileActiveBadge");
+  if (mobBadge) {
+    mobBadge.textContent = String(active);
+    mobBadge.classList.toggle("hidden", active === 0);
+  }
   $("livePulse").classList.toggle("hidden", active === 0);
 
   const parts = [];
@@ -3952,11 +4061,9 @@ document.addEventListener("click", (e) => {
         .catch((err) => showToast(err.message));
     } else if (action === "open-job-folder") {
       const job = state.jobs.get(btn.dataset.id);
-      api("/api/open-folder", { method: "POST", body: JSON.stringify({ path: job?.path || null }) })
-        .catch((err) => showToast(err.message));
+      openFolderNative(job?.path || null);
     } else if (action === "open-root-folder") {
-      api("/api/open-folder", { method: "POST", body: "{}" })
-        .catch((err) => showToast(err.message));
+      openFolderNative(null);
     } else if (action === "open-login") {
       openLoginModal();
     }
@@ -4070,12 +4177,39 @@ $("libFilter").addEventListener("input", renderLibrary);
 $("refreshLibBtn").addEventListener("click", () => loadLibrary(state.libraryType, false));
 $("loadMoreLibBtn").addEventListener("click", () => loadLibrary(state.libraryType, true));
 
-$("openFolderBtn").addEventListener("click", () =>
-  api("/api/open-folder", { method: "POST", body: "{}" }).catch((e) => showToast(e.message))
-);
-$("queueFolderBtn").addEventListener("click", () =>
-  api("/api/open-folder", { method: "POST", body: "{}" }).catch((e) => showToast(e.message))
-);
+function openFolderNative(path) {
+  if (window.AndroidBridge && typeof window.AndroidBridge.openFolder === "function") {
+    window.AndroidBridge.openFolder(path || state.status.output_dir || "");
+    return;
+  }
+  api("/api/open-folder", { method: "POST", body: JSON.stringify(path ? { path } : {}) })
+    .catch((e) => showToast(e.message));
+}
+
+function setMobileTab(tab) {
+  const isQueue = tab === "queue";
+  document.body.classList.toggle("mobile-queue-tab", isQueue);
+  document.querySelectorAll("#mobileNav .mobile-tab").forEach((b) =>
+    b.classList.toggle("active", b.dataset.mob === tab)
+  );
+  if (!isQueue) switchView(tab);
+}
+
+document.querySelectorAll("#mobileNav .mobile-tab").forEach((btn) => {
+  btn.addEventListener("click", () => setMobileTab(btn.dataset.mob));
+});
+
+window.__aftertoneBack = function () {
+  if ($("settingsBackdrop").classList.contains("open")) { closeSettings(); return true; }
+  if ($("loginBackdrop").classList.contains("open")) { closeLoginModal(); return true; }
+  if (state.collection.open) { closeCollectionView(); return true; }
+  if (document.body.classList.contains("mobile-queue-tab")) { setMobileTab("home"); return true; }
+  if (state.view !== "home") { setMobileTab("home"); return true; }
+  return false;
+};
+
+$("openFolderBtn").addEventListener("click", () => openFolderNative(null));
+$("queueFolderBtn").addEventListener("click", () => openFolderNative(null));
 $("settingsBtn").addEventListener("click", openSettings);
 $("statusPill").addEventListener("click", openLoginModal);
 

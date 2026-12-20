@@ -64,7 +64,8 @@ from gamdl.media.url import AppleMusicUrlInfo
 from gamdl.cli.search import create_search_caches
 
 APP_DIR = Path(__file__).resolve().parent
-DATA_DIR = APP_DIR / "data"
+DATA_DIR = Path(os.environ.get("AFTERTONE_DATA_DIR") or (APP_DIR / "data"))
+IS_ANDROID = bool(os.environ.get("AFTERTONE_ANDROID")) or hasattr(sys, "getandroidapilevel")
 SERVICE_KEY = web.AppKey("service", "GamdlService")
 ISRC_RE = re.compile(r"^isrc:[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$", re.IGNORECASE)
 AUTO_BEST_CODECS = ["alac-hires", "alac-lossless", "alac", "aac", "aac-web", "aac-he"]
@@ -185,6 +186,9 @@ def extract_targets(text: str) -> list[str]:
 def default_output_dir(cfg: AppConfig) -> Path:
     if cfg.output.directory:
         return Path(cfg.output.directory).expanduser()
+    env_out = os.environ.get("AFTERTONE_OUTPUT_DIR")
+    if env_out:
+        return Path(env_out).expanduser()
     return Path.home() / "Music" / "Apple Music"
 
 
@@ -262,9 +266,14 @@ class TrackJob:
 class GamdlService:
     """Manages local Gamdl 5.0 config, persistent Apple Account session, downloads, and SSE."""
 
-    def __init__(self, data_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: Path | None = None,
+        on_file_saved: Any = None,
+    ) -> None:
         self.data_dir = (data_dir or DATA_DIR).resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.on_file_saved = on_file_saved
         self.cfg_path = self.data_dir / "config.yml"
         self.auth_path = self.data_dir / "apple-auth.json"
         self.db_path = self.data_dir / "media.sqlite3"
@@ -298,9 +307,12 @@ class GamdlService:
             data["auth"]["disable_kotone"] = False
             data["download"]["song_codec"] = None
             data["download"]["song_codec_priority"] = list(AUTO_BEST_CODECS)
-            data["download"]["concurrent_downloads"] = 4
-            data["download"]["segment_concurrency"] = 12
-            data["output"]["directory"] = str(Path.home() / "Music" / "Apple Music")
+            data["download"]["concurrent_downloads"] = 3 if IS_ANDROID else 4
+            data["download"]["segment_concurrency"] = 8 if IS_ANDROID else 12
+            env_out = os.environ.get("AFTERTONE_OUTPUT_DIR")
+            data["output"]["directory"] = (
+                env_out if env_out else str(Path.home() / "Music" / "Apple Music")
+            )
             data["database"]["path"] = str(self.db_path)
             validated = _validate(data)
             _persist(self.cfg_path, data)
@@ -329,6 +341,7 @@ class GamdlService:
             "storefront": self.api.storefront if self.api else self.config.auth.storefront,
             "subscription": bool(self.api.active_subscription) if self.api else None,
             "output_dir": str(default_output_dir(self.config)),
+            "platform": "android" if IS_ANDROID else "desktop",
             "error": self.last_error,
         }
 
@@ -1212,6 +1225,9 @@ class GamdlService:
                 else:
                     job.status = "done"
                     job.stage = "Done"
+                if job.path and self.on_file_saved:
+                    with suppress(Exception):
+                        self.on_file_saved(job.path)
                 self._broadcast("job", job.to_dict())
         except asyncio.CancelledError:
             job.status = "cancelled"
@@ -1579,6 +1595,29 @@ def create_app(service: GamdlService | None = None) -> web.Application:
 async def _try_restore(svc: GamdlService) -> None:
     with suppress(Exception):
         await svc.restore_session()
+
+
+async def run_embedded_server(
+    port: int = 8765,
+    *,
+    data_dir: Path | None = None,
+    on_file_saved: Any = None,
+    stop_event: asyncio.Event | None = None,
+) -> None:
+    """Run the aiohttp server inside an existing event loop (used by Android service)."""
+    svc = GamdlService(data_dir=data_dir, on_file_saved=on_file_saved)
+    app = create_app(svc)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", port)
+    await site.start()
+    try:
+        if stop_event is not None:
+            await stop_event.wait()
+        else:
+            await asyncio.Future()
+    finally:
+        await runner.cleanup()
 
 
 def main() -> None:

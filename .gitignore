@@ -21,3 +21,13 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+
+# Android build outputs and synced copies
+android/.gradle/
+android/build/
+android/app/build/
+android/app/wheels/
+android/app/src/main/python/app.py
+android/app/src/main/python/index.html
+android/local.properties
+dist-apks/

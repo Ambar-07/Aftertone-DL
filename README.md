@@ -82,6 +82,15 @@ Downloads are automatically organized by category inside your configured Music F
 - `Songs/<Artist>/<Track Title>.m4a` -- Standalone songs downloaded from Search, Library Songs, or direct song links.
 - `Videos/<Artist>/<Video Title>.m4v` -- Music videos and uploaded videos.
 
+## Android App (Standalone APK)
+
+Aftertone-DL also includes a standalone Android app (`android/`) that embeds Python 3.11, `gamdl 5.0`, and the full web interface inside a single APK -- no PC, Termux, or companion server required.
+
+- **Supported devices**: Android 7.0+ (API 24+) across all major architectures (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`), built as both per-ABI APKs and a single `Aftertone-DL-universal.apk`.
+- **Storage**: Saves downloads directly into `Music/Aftertone-DL/` (organized into `Playlists/`, `Albums/`, `Songs/`, and `Videos/`) and notifies Android's media scanner so tracks appear in your music player right away.
+- **Background downloads**: Runs a local foreground service so active downloads continue when the screen turns off.
+- **Prebuilt APKs**: Download from the **Actions** tab (latest `Build Android APK` workflow run) or from **Releases** when a version tag (`v*`) is pushed.
+
 ## Privacy and Local Files
 
 Aftertone-DL runs strictly on `127.0.0.1` (loopback only) and never sends your credentials anywhere other than Apple's official authentication endpoints via gamdl.
