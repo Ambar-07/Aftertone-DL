@@ -11,11 +11,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
 
 GAMDL_REPO = "https://github.com/glomatico/gamdl.git"
 GAMDL_TAG = "v5.0"
+CHAQUOPY_TARGET_VERSION = "3.11.17-0"
 API_LEVEL = 24
 
 # android_abi -> (rust_target, clang_prefix, wheel_abi_tag)
@@ -66,13 +68,37 @@ def patch_build_rs(repo: Path) -> None:
 
     stdcpp_anchor = '            println!("cargo:rustc-link-lib=stdc++");'
     stdcpp_patch = (
-        '            if !target.contains("android") {\n'
+        '            if target.contains("android") {\n'
+        '                println!("cargo:rustc-link-lib=c++_static");\n'
+        '                println!("cargo:rustc-link-lib=c++abi");\n'
+        '            } else {\n'
         '                println!("cargo:rustc-link-lib=stdc++");\n'
         '            }'
     )
     assert stdcpp_anchor in src, "Expected stdc++ link anchor in native/build.rs"
     src = src.replace(stdcpp_anchor, stdcpp_patch, 1)
     path.write_text(src, encoding="utf-8")
+
+
+def fetch_chaquopy_python_libs(abi: str, dest_dir: Path) -> Path:
+    """Download Chaquopy's official Android target zip and extract libpython3(.11).so."""
+    url = (
+        f"https://repo1.maven.org/maven2/com/chaquo/python/target/"
+        f"{CHAQUOPY_TARGET_VERSION}/target-{CHAQUOPY_TARGET_VERSION}-{abi}.zip"
+    )
+    zip_path = dest_dir / f"target-{abi}.zip"
+    urllib.request.urlretrieve(url, zip_path)
+    lib_dir = dest_dir / "pylibs"
+    lib_dir.mkdir(parents=True, exist_ok=True)
+    prefix = f"jniLibs/{abi}/"
+    with zipfile.ZipFile(zip_path, "r") as zin:
+        for name in zin.namelist():
+            if name.startswith(prefix) and name.endswith(".so"):
+                fname = Path(name).name
+                if fname.startswith("libpython"):
+                    (lib_dir / fname).write_bytes(zin.read(name))
+    assert (lib_dir / "libpython3.so").is_file(), f"Missing libpython3.so in {url}"
+    return lib_dir
 
 
 def retag_wheel(wheel_path: Path, platform_tag: str, out_dir: Path) -> Path:
@@ -126,8 +152,10 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
     ar = str(bin_dir / "llvm-ar")
 
     with tempfile.TemporaryDirectory(prefix=f"gamdl-{abi}-") as tmp:
-        repo = Path(tmp) / "gamdl"
-        raw_out = Path(tmp) / "dist"
+        tmp_path = Path(tmp)
+        pylib_dir = fetch_chaquopy_python_libs(abi, tmp_path)
+        repo = tmp_path / "gamdl"
+        raw_out = tmp_path / "dist"
         subprocess.run(
             ["git", "clone", "--depth", "1", "--branch", GAMDL_TAG, "--recursive", GAMDL_REPO, str(repo)],
             check=True,
@@ -143,8 +171,6 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env = os.environ.copy()
         triple_upper = rust_target.upper().replace("-", "_")
         triple_lower = rust_target.replace("-", "_")
-        # Use clang++ as the Cargo linker with -static-libstdc++ so NDK links
-        # libc++_static, libc++abi, and libunwind in the exact order each ABI needs.
         env[f"CARGO_TARGET_{triple_upper}_LINKER"] = cxx
         env[f"CC_{triple_lower}"] = cc
         env[f"CXX_{triple_lower}"] = cxx
@@ -152,9 +178,9 @@ def build_wheel(abi: str, out_dir: Path) -> Path:
         env["ANDROID_ABI"] = abi
         env["ANDROID_CMAKE_TOOLCHAIN"] = str(toolchain_cmake)
         env["PYO3_CROSS_PYTHON_VERSION"] = "3.11"
+        env["PYO3_CROSS_LIB_DIR"] = str(pylib_dir)
         rustflags = [
-            "-C", "link-arg=-static-libstdc++",
-            "-C", "link-arg=-Wl,--unresolved-symbols=ignore-all",
+            f"-Lnative={pylib_dir}",
             "-C", "link-arg=-Wl,-z,max-page-size=16384",
         ]
         env["RUSTFLAGS"] = " ".join(rustflags)
